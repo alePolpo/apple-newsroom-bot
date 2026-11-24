@@ -1,8 +1,8 @@
 name: bot
 
 # Gira su GitHub Actions: ogni run tiene vivo bot.py per ~5h40m, poi salva
-# seen.json nel repo. Il cron ogni 15 min tiene sempre un run in coda, che parte
-# appena finisce quello attivo (concurrency), quindi il buco è di 1-2 minuti.
+# seen.json nel repo. Appena parte mette in coda il successivo (concurrency: parte
+# quando finisce quello attivo). Il cron, che GitHub salta per ore, è la riserva.
 on:
   workflow_dispatch:
   schedule:
@@ -14,18 +14,24 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      - name: mette in coda il run successivo
+        run: for i in 1 2 3; do gh workflow run bot.yml -R "${{ github.repository }}" --ref main && exit 0; sleep 10; done
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@v4
         with:
           ref: main  # punta del branch, così prende l'ultimo seen.json
-      - run: pip install pillow
+      - run: pip install pillow || (sleep 30; pip install pillow)
       - run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
-      - run: timeout 340m python3 bot.py || true
+      - run: timeout 340m python3 bot.py || [ $? -eq 124 ] || sleep 60  # 124 = fine turno; se crasha, pausa contro il giro a vuoto
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
